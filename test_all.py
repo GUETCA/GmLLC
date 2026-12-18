@@ -12,6 +12,11 @@ import sys
 import os
 import traceback
 
+# 输出重定向到非 UTF-8 编码时（如 Windows 管道）仍能正常打印中文测试结果。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 # 仓库根目录的父目录加入 sys.path，使仓库目录本身（GmLLC）可作为包导入。
 # 注意：仓库目录名与导入名必须大小写一致（Linux/macOS 文件系统大小写敏感）。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
