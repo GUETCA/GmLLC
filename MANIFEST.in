@@ -1,0 +1,29 @@
+include LICENSE
+include LICENSE.GmSSL
+include CHANGELOG.md
+include SECURITY.md
+include README.md
+include pyproject.toml
+include setup.py
+include test_all.py
+include _version.py
+include __init__.py
+include _ctypes_decls.py
+include error.py
+include sm2.py
+include sm2_z256.py
+include sm3.py
+include sm4.py
+include sm9.py
+include sm9_z256.py
+include zuc.py
+include gmssl.dll
+include libgmssl.so.3.2
+recursive-include examples *.py
+recursive-include docs *.md
+recursive-include tools *.py
+global-exclude __pycache__ *.py[cod]
+prune *.egg-info
+prune examples/__pycache__
+prune docs/__pycache__
+prune tools/__pycache__

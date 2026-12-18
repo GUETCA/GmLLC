@@ -1,22 +1,22 @@
 # -*- coding: utf-8 -*-
+# Copyright 2024-2026 The GmLLC Project.
+# Licensed under the Apache License, Version 2.0 (see LICENSE).
 """
 example_sm9.py - SM9 标识密码算法调用示例
 
 演示 SM9 的完整使用流程:
   1. 低层数学接口 (sm9_z256)
-  2. 签名/验签 (主密钥生成 → 提取密钥 → 签名 → 验签)
-  3. 加密/解密 (主密钥生成 → 提取密钥 → 加密 → 解密)
+  2. 签名/验签 (主密钥生成 → 提取密钥 → 签名 → 验签；含 do_sign/do_verify/HASH1)
+  3. 加密/解密 (主密钥生成 → 提取密钥 → 加密 → 解密；含 do_encrypt/do_decrypt 与 KEM)
   4. 密钥交换
-  5. 低层 do_sign/do_verify/do_encrypt/do_decrypt
-  6. KEM 密钥封装
+  5. 签名主密钥的 PEM/DER 导入导出
 """
 
 import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from gmllc import gmssl, rand_bytes
-from gmllc import sm9, sm9_z256
+from GmLLC import sm9, sm9_z256
 
 print("=" * 60)
 print("SM9 标识密码算法 - GmLLC 调用示例")
@@ -91,15 +91,25 @@ result = sm9.sm9_verify_finish(ctx, signature, sign_master, user_id)
 print(f"  验签结果: {'成功' if result else '失败'}")
 
 # 2e. 低层签名 (do_sign/do_verify)
-from gmllc.sm3 import sm3_init, sm3_update, sm3_finish
+# 注意: 低层接口要求上下文先写入 HASH2 前缀 0x02 再写入消息，且不能提前 finish
+from GmLLC.sm3 import sm3_init, sm3_update
 sm3_ctx = sm3_init()
+sm3_update(sm3_ctx, bytes([sm9.SM9_HASH2_PREFIX]))
 sm3_update(sm3_ctx, message)
-dsgst = sm3_finish(sm3_ctx)
 sig_struct = sm9.sm9_do_sign(sign_key, sm3_ctx)
 print(f"  do_sign: h={sm9_z256.z256_to_hex(sig_struct.h)[:16]}...")
 
-result = sm9.sm9_do_verify(sign_master, user_id, sm3_ctx, sig_struct)
+sm3_ctx_v = sm3_init()
+sm3_update(sm3_ctx_v, bytes([sm9.SM9_HASH2_PREFIX]))
+sm3_update(sm3_ctx_v, message)
+result = sm9.sm9_do_verify(sign_master, user_id, sm3_ctx_v, sig_struct)
 print(f"  do_verify: {'成功' if result else '失败'}")
+
+# 与标准流式接口互通验证
+sig_der = sm9.sm9_signature_to_der(sig_struct)
+vctx = sm9.sm9_verify_init()
+sm9.sm9_verify_update(vctx, message)
+print(f"  低层签名 -> 流式验签: {'成功' if sm9.sm9_verify_finish(vctx, sig_der, sign_master, user_id) else '失败'}")
 
 # 2f. SM9_HASH1
 h1 = sm9.sm9_z256_hash1(user_id, sm9.SM9_HID_SIGN)
@@ -163,7 +173,7 @@ keyB = sm9.sm9_exch_master_key_extract_key(exch_master, idB)
 
 # 步骤1: A生成RA和rA
 RA, rA = sm9.sm9_exch_step_1A(exch_master, idB)
-print(f"  Step 1A: RA生成成功")
+print("  Step 1A: RA生成成功")
 
 # 步骤2: B生成RB和共享密钥
 RB, skB = sm9.sm9_exch_step_1B(exch_master, idA, idB, keyB, RA)
@@ -176,15 +186,17 @@ print(f"  密钥一致性: {skA == skB}")
 sys.stdout.flush()
 
 # ============================================================
-# 5. PEM文件导入导出 (注：DLL版本PEM函数存在兼容性问题，跳过)
+# 5. PEM文件导入导出
 # ============================================================
 print("\n--- 5. PEM文件导入导出 ---")
-print("  PEM编解码: 跳过（DLL版本兼容性问题）")
+pem = sm9.sm9_sign_master_key_info_encrypt_to_pem(sign_master, "example-pw")
+master_pem = sm9.sm9_sign_master_key_info_decrypt_from_pem("example-pw", pem)
+master_der = sm9.sm9_sign_master_key_to_der(master_pem)
+master_der2 = sm9.sm9_sign_master_key_to_der(sm9.sm9_sign_master_key_from_der(master_der))
+print(f"  加密主密钥PEM长度: {len(pem)}字节, DER往返一致: {master_der == master_der2}")
 
 print("\n" + "=" * 60)
 print("SM9 示例全部完成!")
 print("=" * 60)
 
-# 注：DLL版本在退出时存在已知崩溃问题（0xC0000005），所有功能测试均正常运行通过。
-# 若运行时看不到输出，请使用 python -u example_sm9.py 运行。
 sys.stdout.flush()

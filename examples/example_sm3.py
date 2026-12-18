@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# Copyright 2024-2026 The GmLLC Project.
+# Licensed under the Apache License, Version 2.0 (see LICENSE).
 """
 example_sm3.py - SM3 密码杂凑算法调用示例
 
@@ -8,14 +10,16 @@ example_sm3.py - SM3 密码杂凑算法调用示例
   3. SM3 KDF (密钥派生)
   4. SM3 PBKDF2 (基于口令的密钥派生)
   5. SM3 块压缩
+  6. SM3 DIGEST 通用摘要接口
+  7. SM3 HKDF (提取与扩展)
 """
 
 import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from gmllc import gmssl, rand_bytes
-from gmllc import sm3
+from GmLLC import rand_bytes
+from GmLLC import sm3
 
 print("=" * 60)
 print("SM3 密码杂凑算法 - GmLLC 调用示例")
@@ -163,10 +167,16 @@ sm3.sm3_compress_blocks(initial_digest, block, 1)
 print(f"  压缩后digest[0]: 0x{initial_digest[0]:08X}")
 
 # ============================================================
-# 6. SM3 DIGEST (通用摘要接口) - 注：DLL版本在退出时崩溃，直接调用可正常工作
+# 6. SM3 DIGEST (通用摘要接口)
 # ============================================================
 print("\n--- 6. SM3 DIGEST (通用接口) ---")
-print("  SM3 DIGEST: 跳过（DLL版本在退出时存在已知崩溃问题，独立调用功能正常）")
+try:
+    dctx = sm3.sm3_digest_init()
+    sm3.sm3_digest_update(dctx, b"Hello, SM3 DIGEST!")
+    dgst = sm3.sm3_digest_finish(dctx)
+    print(f"  SM3 DIGEST: {dgst.hex()}")
+except Exception as e:
+    print(f"  SM3 DIGEST: 失败（{e}）")
 
 # 验证空消息SM3
 expected_empty = bytes.fromhex(

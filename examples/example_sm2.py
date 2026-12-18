@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# Copyright 2024-2026 The GmLLC Project.
+# Licensed under the Apache License, Version 2.0 (see LICENSE).
 """
 example_sm2.py - SM2 椭圆曲线公钥密码调用示例
 
@@ -8,14 +10,14 @@ example_sm2.py - SM2 椭圆曲线公钥密码调用示例
   3. 签名/验签 (流式、底层、快速签名)
   4. 加密/解密 (底层、流式、预计算)
   5. ECDH 密钥交换
+  6. 公钥/私钥及密文的 DER/PEM 导入导出
 """
 
 import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from gmllc import gmssl, rand_bytes
-from gmllc import sm2, sm2_z256, sm3
+from GmLLC import sm2, sm2_z256, sm3
 
 print("=" * 60)
 print("SM2 椭圆曲线公钥密码 - GmLLC 调用示例")
@@ -90,8 +92,17 @@ print(f"  ZA = {z.hex()}")
 pub_dgst = sm2.sm2_public_key_digest(key)
 print(f"  公钥摘要: {pub_dgst.hex()[:16]}...")
 
-# 公钥DER编码 (注：该DLL版本的to_der函数存在已知问题，跳过)
-print("  公钥/私钥DER/PEM编解码: 跳过（DLL版本兼容性问题）")
+# 公钥/私钥 DER/PEM 编解码
+pub_der = sm2.sm2_public_key_to_der(key)
+pub_key_der = sm2.SM2_KEY()
+sm2.sm2_public_key_from_der(pub_key_der, pub_der)
+priv_der = sm2.sm2_private_key_to_der(key)
+priv_key_der = sm2.SM2_KEY()
+sm2.sm2_private_key_from_der(priv_key_der, priv_der)
+pub_pem = sm2.sm2_public_key_info_to_pem(key)
+pub_key_pem = sm2.sm2_public_key_info_from_pem(pub_pem)
+print(f"  公钥DER {len(pub_der)}字节, 私钥DER {len(priv_der)}字节, 公钥PEM {len(pub_pem)}字节")
+print(f"  DER/PEM 编解码往返: {sm2.sm2_public_key_equ(key, pub_key_der) == 1 and sm2.sm2_public_key_equ(key, pub_key_pem) == 1}")
 
 # ============================================================
 # 3. 签名/验签
@@ -165,8 +176,10 @@ print(f"  DER加密: 明文{len(plaintext)}字节 → 密文{len(ct_der)}字节"
 pt_der = sm2.sm2_decrypt(key, ct_der)
 print(f"  DER解密正确: {pt_der == plaintext}")
 
-# 4c. 密文DER编解码 (注：DLL版本to_der函数存在已知问题，跳过)
-print(f"  密文DER编解码: 跳过（DLL版本兼容性问题）")
+# 4c. 密文DER编解码
+ct_struct_der = sm2.sm2_ciphertext_from_der(sm2.sm2_ciphertext_to_der(ct_struct))
+pt_struct_der = sm2.sm2_do_decrypt(key, ct_struct_der)
+print(f"  密文DER编解码往返: {sm2.sm2_ciphertext_to_der(ct_struct_der) == sm2.sm2_ciphertext_to_der(ct_struct) and pt_struct_der == plaintext}")
 
 # 4d. 预计算加密
 pre_comp_enc = sm2.sm2_encrypt_pre_compute()

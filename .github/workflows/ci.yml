@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install build and metadata tools
+        run: python -m pip install --upgrade pip setuptools wheel twine build
+
+      - name: Run tests
+        run: python test_all.py
+
+      - name: Build wheel and sdist
+        run: python -m build
+
+      - name: Check package metadata
+        run: python -m twine check dist/*
+
+      - name: Smoke test built wheel in clean environment
+        shell: bash
+        run: |
+          python - <<'PY'
+          import glob, os, subprocess, sys, tempfile
+          dist_dir = os.path.join(os.environ["GITHUB_WORKSPACE"], "dist")
+          wheels = glob.glob(os.path.join(dist_dir, "*.whl"))
+          assert len(wheels) == 1, wheels
+          expected_version = os.path.basename(wheels[0]).split("-")[1]
+          smoke_code = r'''
+          import os
+          import gmllc
+          from gmllc import sm2, sm3, version_str
+          expected = os.environ["GMLLC_EXPECTED_VERSION"]
+          assert gmllc.__version__ == expected
+          assert gmllc.GMLLC_VERSION == expected
+          assert version_str() == "GmSSL 3.2.0"
+          ctx = sm3.sm3_init()
+          sm3.sm3_update(ctx, b"abc")
+          assert sm3.sm3_finish(ctx).hex() == "66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0"
+          key = sm2.sm2_key_generate()
+          msg = b"wheel smoke"
+          assert sm2.sm2_decrypt(key, sm2.sm2_encrypt(key, msg)) == msg
+          print("wheel smoke ok:", gmllc.__version__, version_str())
+          '''
+          with tempfile.TemporaryDirectory() as tmp:
+              site = os.path.join(tmp, "site")
+              subprocess.check_call([
+                  sys.executable, "-m", "pip", "install",
+                  "--disable-pip-version-check", "--no-deps", "--target", site, wheels[0],
+              ])
+              env = os.environ.copy()
+              env["PYTHONPATH"] = site
+              env["GMLLC_EXPECTED_VERSION"] = expected_version
+              subprocess.check_call([sys.executable, "-c", smoke_code], cwd=tmp, env=env)
+          PY
+
+      - name: Verify sdist rebuilds wheel
+        shell: bash
+        run: |
+          python - <<'PY'
+          import glob, os, subprocess, sys, tarfile, tempfile
+          sdists = glob.glob(os.path.join(os.environ["GITHUB_WORKSPACE"], "dist", "*.tar.gz"))
+          assert len(sdists) == 1, sdists
+          with tempfile.TemporaryDirectory() as tmp:
+              with tarfile.open(sdists[0]) as tf:
+                  if hasattr(tarfile, "data_filter"):
+                      tf.extractall(tmp, filter="data")
+                  else:
+                      tf.extractall(tmp)
+              roots = [os.path.join(tmp, n) for n in os.listdir(tmp)
+                       if os.path.isdir(os.path.join(tmp, n))]
+              assert len(roots) == 1, roots
+              out = os.path.join(tmp, "rebuilt")
+              subprocess.check_call([
+                  sys.executable, "-m", "pip", "wheel",
+                  "--disable-pip-version-check", "--no-deps", roots[0], "-w", out,
+              ])
+              wheels = glob.glob(os.path.join(out, "*.whl"))
+              assert len(wheels) == 1, wheels
+              print("sdist rebuilt wheel:", os.path.basename(wheels[0]))
+          PY

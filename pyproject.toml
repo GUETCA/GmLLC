@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gmllc"
+dynamic = ["version"]
+description = "Thin Python ctypes bindings for the official GmSSL 3.2.0 shared library (Windows x64 / Linux x86_64)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "LICENSE.GmSSL"]
+authors = [
+    { name = "The GmLLC Project" },
+]
+keywords = [
+    "gmssl",
+    "sm2",
+    "sm3",
+    "sm4",
+    "sm9",
+    "zuc",
+    "cryptography",
+    "ctypes",
+    "chinese-cryptography",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security :: Cryptography",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/GUETCA/GmLLC"
+Repository = "https://github.com/GUETCA/GmLLC"
+Documentation = "https://github.com/GUETCA/GmLLC/tree/main/docs"
+Issues = "https://github.com/GUETCA/GmLLC/issues"
+PyPI = "https://pypi.org/project/gmllc/"
+
+[tool.setuptools]
+package-dir = { gmllc = "." }
+packages = ["gmllc"]
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = { attr = "gmllc._version.__version__" }

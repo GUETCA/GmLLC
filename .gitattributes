@@ -1,0 +1,4 @@
+# 统一文本文件使用 LF 行尾，二进制动态库不做换行转换
+* text=auto eol=lf
+*.dll binary
+*.so* binary

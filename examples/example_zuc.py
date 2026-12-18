@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# Copyright 2024-2026 The GmLLC Project.
+# Licensed under the Apache License, Version 2.0 (see LICENSE).
 """
 example_zuc.py - ZUC 祖冲之序列密码调用示例
 
@@ -15,8 +17,8 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from gmllc import gmssl, rand_bytes
-from gmllc import zuc
+from GmLLC import rand_bytes
+from GmLLC import zuc
 
 print("=" * 60)
 print("ZUC 祖冲之序列密码 - GmLLC 调用示例")
@@ -84,13 +86,13 @@ message = b"Message for ZUC-128 MAC computation"
 mac_ctx = zuc.ZUC_MAC_CTX()
 zuc.zuc_mac_init(mac_ctx, mac_key, mac_iv)
 zuc.zuc_mac_update(mac_ctx, message)
-mac_value = zuc.zuc_mac_finish(mac_ctx, message, len(message) * 8)
+mac_value = zuc.zuc_mac_finish(mac_ctx, b"", 0)
 print(f"  ZUC-128 MAC: {mac_value.hex()}")
 
 # 便捷类
 mac_obj = zuc.ZucMac(mac_key, mac_iv)
 mac_obj.update(message)
-mac_value2 = mac_obj.finish(message, len(message) * 8)
+mac_value2 = mac_obj.finish(b"", 0)
 print(f"  ZUC-128 MAC (便捷): {mac_value2.hex()}")
 print(f"  MAC一致: {mac_value == mac_value2}")
 
@@ -161,27 +163,27 @@ z256_message = b"Message for ZUC-256 MAC computation"
 mac256_ctx = zuc.ZUC256_MAC_CTX()
 zuc.zuc256_mac_init(mac256_ctx, z256_mac_key, z256_mac_iv, 32)
 zuc.zuc256_mac_update(mac256_ctx, z256_message)
-mac32 = zuc.zuc256_mac_finish(mac256_ctx, z256_message, len(z256_message) * 8, 4)
+mac32 = zuc.zuc256_mac_finish(mac256_ctx, b"", 0, 4)
 print(f"  ZUC-256 MAC32: {mac32.hex()}")
 
 # 64位MAC
 mac256_ctx = zuc.ZUC256_MAC_CTX()
 zuc.zuc256_mac_init(mac256_ctx, z256_mac_key, z256_mac_iv, 64)
 zuc.zuc256_mac_update(mac256_ctx, z256_message)
-mac64 = zuc.zuc256_mac_finish(mac256_ctx, z256_message, len(z256_message) * 8, 8)
+mac64 = zuc.zuc256_mac_finish(mac256_ctx, b"", 0, 8)
 print(f"  ZUC-256 MAC64: {mac64.hex()}")
 
 # 128位MAC
 mac256_ctx = zuc.ZUC256_MAC_CTX()
 zuc.zuc256_mac_init(mac256_ctx, z256_mac_key, z256_mac_iv, 128)
 zuc.zuc256_mac_update(mac256_ctx, z256_message)
-mac128 = zuc.zuc256_mac_finish(mac256_ctx, z256_message, len(z256_message) * 8, 16)
+mac128 = zuc.zuc256_mac_finish(mac256_ctx, b"", 0, 16)
 print(f"  ZUC-256 MAC128: {mac128.hex()}")
 
 # 便捷类
 z256_mac_obj = zuc.Zuc256Mac(z256_mac_key, z256_mac_iv, 128)
 z256_mac_obj.update(z256_message)
-mac128_2 = z256_mac_obj.finish(z256_message, len(z256_message) * 8)
+mac128_2 = z256_mac_obj.finish(b"", 0)
 print(f"  ZUC-256 MAC128 (便捷): {mac128_2.hex()}")
 print(f"  MAC一致: {mac128 == mac128_2}")
 
