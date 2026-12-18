@@ -1,0 +1,245 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "发布目标（dry-run 仅构建校验，pypi 才上传到 PyPI）"
+        required: true
+        default: dry-run
+        type: choice
+        options:
+          - dry-run
+          - pypi
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pypi
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run tests
+        run: python test_all.py
+
+  build-windows:
+    name: Build Windows wheel
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build tools
+        run: python -m pip install --upgrade pip setuptools wheel build twine
+
+      - name: Build wheel
+        run: python -m build --wheel
+
+      - name: Check metadata
+        run: python -m twine check dist/*
+
+      - name: Smoke test built wheel
+        shell: bash
+        run: |
+          python - <<'PY'
+          import glob, os, subprocess, sys, tempfile
+          wheels = glob.glob("dist/*.whl")
+          assert len(wheels) == 1, wheels
+          expected_version = os.path.basename(wheels[0]).split("-")[1]
+          code = r'''
+          import os, gmllc
+          from gmllc import sm2, sm3, sm4, rand_bytes, version_str
+          assert gmllc.__version__ == os.environ["GMLLC_EXPECTED_VERSION"]
+          assert gmllc.GMLLC_VERSION == os.environ["GMLLC_EXPECTED_VERSION"]
+          assert version_str() == "GmSSL 3.2.0"
+          ctx = sm3.sm3_init()
+          sm3.sm3_update(ctx, b"abc")
+          assert sm3.sm3_finish(ctx).hex() == "66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0"
+          key = sm2.sm2_key_generate()
+          assert sm2.sm2_decrypt(key, sm2.sm2_encrypt(key, b"release smoke")) == b"release smoke"
+          k = sm4.sm4_set_encrypt_key(rand_bytes(16))
+          iv = rand_bytes(12)
+          ct, tag = sm4.sm4_gcm_encrypt(k, iv, b"aad", b"hello", 16)
+          assert sm4.sm4_gcm_decrypt(k, iv, b"aad", ct, tag) == b"hello"
+          '''
+          with tempfile.TemporaryDirectory() as tmp:
+              site = os.path.join(tmp, "site")
+              subprocess.check_call([
+                  sys.executable, "-m", "pip", "install",
+                  "--disable-pip-version-check", "--no-deps", "--target", site, wheels[0],
+              ])
+              env = os.environ.copy()
+              env["PYTHONPATH"] = site
+              env["GMLLC_EXPECTED_VERSION"] = expected_version
+              subprocess.check_call([sys.executable, "-c", code], cwd=tmp, env=env)
+          print("Windows wheel smoke test passed")
+          PY
+
+      - name: Upload Windows wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist/*.whl
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux wheel and sdist
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build tools
+        run: python -m pip install --upgrade pip setuptools wheel build twine
+
+      - name: Build wheel and sdist
+        run: |
+          python -m build --wheel
+          python -m build --sdist
+
+      - name: Check metadata
+        run: python -m twine check dist/*
+
+      - name: Smoke test built wheel
+        run: |
+          python -m pip install --disable-pip-version-check --no-deps --target "$RUNNER_TEMP/site" dist/*.whl
+          PYTHONPATH="$RUNNER_TEMP/site" python - <<'PY'
+          import gmllc
+          from gmllc import sm2, sm3, sm4, rand_bytes, version_str
+          assert gmllc.__version__ == gmllc.GMLLC_VERSION
+          assert version_str() == "GmSSL 3.2.0"
+          ctx = sm3.sm3_init()
+          sm3.sm3_update(ctx, b"abc")
+          assert sm3.sm3_finish(ctx).hex() == "66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0"
+          key = sm2.sm2_key_generate()
+          assert sm2.sm2_decrypt(key, sm2.sm2_encrypt(key, b"release smoke")) == b"release smoke"
+          k = sm4.sm4_set_encrypt_key(rand_bytes(16))
+          iv = rand_bytes(12)
+          ct, tag = sm4.sm4_gcm_encrypt(k, iv, b"aad", b"hello", 16)
+          assert sm4.sm4_gcm_decrypt(k, iv, b"aad", ct, tag) == b"hello"
+          print("Linux wheel smoke test passed")
+          PY
+
+      - name: Verify sdist rebuilds wheel
+        run: |
+          python - <<'PY'
+          import glob, os, subprocess, sys, tarfile, tempfile
+          sdists = glob.glob("dist/*.tar.gz")
+          assert len(sdists) == 1, sdists
+          with tempfile.TemporaryDirectory() as tmp:
+              with tarfile.open(sdists[0]) as tf:
+                  if hasattr(tarfile, "data_filter"):
+                      tf.extractall(tmp, filter="data")
+                  else:
+                      tf.extractall(tmp)
+              roots = [os.path.join(tmp, n) for n in os.listdir(tmp)
+                       if os.path.isdir(os.path.join(tmp, n))]
+              assert len(roots) == 1, roots
+              out = os.path.join(tmp, "rebuilt")
+              subprocess.check_call([
+                  sys.executable, "-m", "pip", "wheel",
+                  "--disable-pip-version-check", "--no-deps", roots[0], "-w", out,
+              ])
+              wheels = glob.glob(os.path.join(out, "*.whl"))
+              assert len(wheels) == 1, wheels
+              print("sdist rebuilt wheel:", os.path.basename(wheels[0]))
+          PY
+
+      - name: Upload Linux wheel and sdist
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: [test, build-windows, build-linux]
+    if: ${{ github.event.inputs.target == 'pypi' }}
+    runs-on: ubuntu-22.04
+    environment:
+      name: pypi
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install twine
+        run: python -m pip install --upgrade twine
+
+      - name: Validate distribution set and version
+        run: |
+          python - <<'PY'
+          import glob, json, os, sys, urllib.request
+
+          files = sorted(glob.glob("dist/*"))
+          assert len(files) == 3, files
+          wheels = sorted(glob.glob("dist/*.whl"))
+          sdists = glob.glob("dist/*.tar.gz")
+          assert len(wheels) == 2 and len(sdists) == 1, files
+
+          versions = {os.path.basename(w).split("-")[1] for w in wheels}
+          assert len(versions) == 1, versions
+          version = versions.pop()
+          assert os.path.basename(sdists[0]) == f"gmllc-{version}.tar.gz", sdists[0]
+
+          names = [os.path.basename(w) for w in wheels]
+          assert any("win_amd64" in n for n in names), names
+          assert any("manylinux_2_34_x86_64" in n for n in names), names
+
+          with urllib.request.urlopen("https://pypi.org/pypi/gmllc/json", timeout=20) as resp:
+              data = json.load(resp)
+          if version in data.get("releases", {}):
+              sys.exit(f"gmllc {version} already exists on PyPI")
+          print("Ready to publish gmllc", version)
+          PY
+
+      - name: Check package metadata
+        run: python -m twine check dist/*
+
+      - name: Publish with Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
